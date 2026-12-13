@@ -3,13 +3,16 @@
 A minimal secondary-development framework built on
 [mjlab](https://github.com/mujocolab/mjlab) (`mjlab==1.2.0`) + MuJoCo.
 It registers **one robot** (`Z01_std_add_head`, 29 DOF, 27 policy-controlled)
-with one motion-tracking task and two velocity tasks:
+with motion-tracking, velocity, and motion-guided kicking tasks:
 
 | Task id | Group | Description |
 |---|---|---|
 | `Z01-StdAddHead-Tracking` | `tracking` | whole-body motion imitation (flat terrain) |
 | `Z01-StdAddHead-Velocity-Rough` | `velocity` | blind twist-velocity locomotion, rough terrain + terrain curriculum |
 | `Z01-StdAddHead-Velocity-Flat` | `velocity` | blind twist-velocity locomotion, flat plane |
+| `Z01-BART-Kicking-Tracking` | `BART_kicking` | learn the mocap kick without a ball |
+| `Z01-BART-Kicking-Contact` | `BART_kicking` | learn one timed foot strike with a fixed ball and goal |
+| `Z01-BART-Kicking-Adaptive` | `BART_kicking` | adapt the strike to different ball placements and target directions |
 
 ---
 
@@ -74,12 +77,71 @@ python scripts/play.py Z01-StdAddHead-Velocity-Rough \
   --num-envs 1 --device cpu --viewer native
 ```
 
+### 3.3 BART kicking — train the three stages in order
+
+Use the same retargeted Z01 motion NPZ throughout. The clip should start in a
+balanced stance and finish in a stable recovery pose. At the default control
+rate, supply **50 Hz** motion arrays in the tracking format, with body arrays
+in Z01 body order, MuJoCo `wxyz` quaternions, and either 27 non-head or all 29
+Z01 joint columns. The repository's heart-gesture demo is a tracking example.
+
+```bash
+MOTION=/path/to/your_z01_kick_50hz.npz
+
+# 1. Learn the motion, including balance and follow-through.
+python scripts/train.py Z01-BART-Kicking-Tracking \
+  --motion-file="$MOTION" --env.scene.num-envs=512
+
+# 2. Learn contact and a short roll with the trained tracking actor.
+python scripts/train.py Z01-BART-Kicking-Contact \
+  --motion-file="$MOTION" --env.scene.num-envs=512 \
+  --init-checkpoint=/path/to/tracking/model_XXXX.pt
+
+# 3. Fine-tune across a widening range of placements and goals.
+python scripts/train.py Z01-BART-Kicking-Adaptive \
+  --motion-file="$MOTION" --env.scene.num-envs=512 \
+  --init-checkpoint=/path/to/contact/model_XXXX.pt
+
+python scripts/play.py Z01-BART-Kicking-Adaptive \
+  --motion-file="$MOTION" --checkpoint-file=/path/to/adaptive/model_XXXX.pt
+```
+
+`--init-checkpoint` transfers the actor and starts a fresh PPO optimizer,
+critic, and curriculum. To resume within a stage, use `--agent.resume` and
+`--agent.load-checkpoint=/absolute/path/to/model_XXXX.pt`.
+
+- The default is a right-foot forward kick. For a left-foot clip, add
+  `--env.commands.motion.kick-side left` to each training command and
+  `--kick-side left` to play. Impact detection uses the fastest forward toe
+  motion near the height of the ball. For placement corrections or side-foot
+  clips, set `--env.commands.motion.impact-frame FRAME` and optionally
+  `--env.commands.motion.ball-xy '(0.60,-0.15)'` in training. Use
+  `--impact-frame FRAME` and `--ball-xy '(0.60,-0.15)'` in play.
+  Frames are zero-based. XY is in metres from
+  the initial torso position in its yaw frame, with X forward and Y left.
+- Contact starts with a 2.5 m goal. Adaptive ramps the target range to
+  2.2–2.8 m, heading to ±10°, and ball-offset jitter to ±8 cm forward and
+  ±6 cm sideways over 60,000 control steps by default. Adaptive training
+  also varies rolling friction across environments. In adaptive play the
+  full placement and target ranges are active from the first reset.
+- Success requires one timed swing-foot strike, a final planar displacement
+  of 2–3 m, lateral error within 0.35 m, and at least 0.30 s below 0.10 m/s
+  at the end of the episode. An overshoot beyond 3 m or a fall fails the
+  attempt. Each kick gets five seconds of rollout after the end of the clip.
+  Use TensorBoard's `Metrics/shot/success`, `valid_kick`, `foul`,
+  `forward_m`, `lateral_m`, and `peak_distance_m` to select checkpoints.
+  Continue to contact once the tracking actor can complete the clip and recover.
+- The sphere's 0.10 m radius, 0.32 kg mass, and nominal rolling friction of
+  0.008 are simulation defaults. Match the contact and rolling friction to
+  your ball and floor if you need the simulated distance to carry over.
+
 ## 4. Common flags
 
 | Flag | Applies to | Description |
 |---|---|---|
 | `--motion-file` | train / play (tracking) | motion `.npz`, **required** for tracking tasks |
 | `--checkpoint-file` | play | local `.pt` weight, **required** (no WandB download) |
+| `--init-checkpoint` | train | warm-start the actor from a local checkpoint |
 | `--agent.experiment-name` | train | log sub-directory name |
 | `--agent.logger` | train | default `tensorboard`; `wandb` also available |
 | `--agent.max-iterations` | train | override training length |
@@ -132,7 +194,11 @@ src/
 │   └── motions/z01_std_add_head/demo_act/  # demo motion + ONNX artifacts
 ├── rsl_rl/                                 # vendored patched PPO (keep as-is!)
 └── tasks/
-    ├── __init__.py                         # registers "tracking" + "velocity" groups
+    ├── __init__.py                         # registers the task groups
+    ├── BART_kicking/                       # three short-kick stages
+    │   ├── env_cfg.py                      # scene, observations, rewards and curriculum
+    │   ├── agent_cfg.py                    # PPO and compatible actor initialization
+    │   └── mdp/                            # ball physics, motion timing and shot scoring
     ├── tracking/
     │   ├── tracking_env_cfg.py             # make_tracking_env_cfg(): shared env skeleton
     │   ├── config/z01_std_add_head/        # env/rl cfg + task registration

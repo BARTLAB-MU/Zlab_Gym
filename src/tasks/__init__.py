@@ -1,4 +1,4 @@
-"""ZLAB task registry: Z01_std_add_head tracking + velocity tasks."""
+"""ZLAB task registry for Z01 tracking, velocity, and kicking."""
 
 import importlib
 
@@ -8,6 +8,9 @@ _TASK_GROUPS = {
     ),
     "velocity": (
         "src.tasks.velocity.config.z01_std_add_head",
+    ),
+    "BART_kicking": (
+        "src.tasks.BART_kicking",
     ),
 }
 

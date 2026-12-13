@@ -33,6 +33,9 @@ class PlayConfig:
   agent: Literal["zero", "random", "trained"] = "trained"
   checkpoint_file: str | None = None
   motion_file: str | None = None
+  kick_side: Literal["left", "right"] | None = None
+  impact_frame: int | None = None
+  ball_xy: tuple[float, float] | None = None
   num_envs: int | None = None
   device: str | None = None
   video: bool = False
@@ -87,6 +90,19 @@ def run_play(task_id: str, cfg: PlayConfig):
       )
     print(f"[INFO]: Using local motion file: {cfg.motion_file}")
     motion_cmd.motion_file = cfg.motion_file
+
+  if any(value is not None for value in (cfg.kick_side, cfg.impact_frame, cfg.ball_xy)):
+    from src.tasks.BART_kicking.mdp.motion import KickMotionCfg
+
+    motion_cmd = env_cfg.commands.get("motion")
+    if not isinstance(motion_cmd, KickMotionCfg):
+      raise ValueError("Kick placement options require a Z01 BART kicking task.")
+    if cfg.kick_side is not None:
+      motion_cmd.kick_side = cfg.kick_side
+    if cfg.impact_frame is not None:
+      motion_cmd.impact_frame = cfg.impact_frame
+    if cfg.ball_xy is not None:
+      motion_cmd.ball_xy = cfg.ball_xy
 
   log_dir: Path | None = None
   resume_path: Path | None = None

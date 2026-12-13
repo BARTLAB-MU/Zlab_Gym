@@ -1,5 +1,13 @@
 """Script to list mjlab environments."""
 
+import sys
+from pathlib import Path
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
+for _path in (_PROJECT_ROOT / "src", _PROJECT_ROOT):
+  if str(_path) not in sys.path:
+    sys.path.insert(0, str(_path))
+
 import tyro
 from prettytable import PrettyTable
 

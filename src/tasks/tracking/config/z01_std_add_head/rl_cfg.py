@@ -45,3 +45,12 @@ def z01_std_add_head_tracking_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
         num_steps_per_env=24,
         max_iterations=100001,
     )
+
+
+def z01_std_add_head_ballet_tracking_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
+    """Use the base policy architecture with a lower fine-tuning rate."""
+    cfg = z01_std_add_head_tracking_ppo_runner_cfg()
+    cfg.algorithm.learning_rate = 3.0e-4
+    cfg.experiment_name = "z01_ballet03_v2"
+    cfg.max_iterations = 4000
+    return cfg

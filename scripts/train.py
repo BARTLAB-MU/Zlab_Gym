@@ -44,6 +44,8 @@ class TrainConfig:
     env: ManagerBasedRlEnvCfg
     agent: RslRlBaseRunnerCfg
     motion_file: str | None = None
+    init_checkpoint: str | None = None
+    """Load actor and critic weights while starting a new optimizer and run."""
     video: bool = False
     video_length: int = 200
     video_interval: int = 2000
@@ -63,6 +65,14 @@ class TrainConfig:
 
 
 def run_train(task_id: str, cfg: TrainConfig, log_dir: Path) -> None:
+    init_path = None
+    if cfg.init_checkpoint is not None:
+        if cfg.agent.resume:
+            raise ValueError("Use either --init-checkpoint or --agent.resume.")
+        init_path = Path(cfg.init_checkpoint).expanduser().resolve()
+        if not init_path.is_file():
+            raise FileNotFoundError(f"Initial checkpoint not found: {init_path}")
+
     cuda_visible = os.environ.get("CUDA_VISIBLE_DEVICES", "")
     if cuda_visible == "":
         device = "cpu"
@@ -158,6 +168,13 @@ def run_train(task_id: str, cfg: TrainConfig, log_dir: Path) -> None:
     if resume_path is not None:
         print(f"[INFO]: Loading model checkpoint from: {resume_path}")
         runner.load(str(resume_path))
+    elif init_path is not None:
+        print(f"[INFO]: Initializing model weights from: {init_path}")
+        runner.load(
+            str(init_path), load_cfg={"actor": True, "critic": True}, map_location=device
+        )
+        # MJLab restores this environment counter independently of load_cfg.
+        env.unwrapped.common_step_counter = 0
 
     # Only write config files from rank 0 to avoid race conditions.
     if rank == 0:

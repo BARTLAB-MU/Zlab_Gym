@@ -127,6 +127,30 @@ def motion_relative_body_orientation_error_exp(
   return torch.exp(-error.mean(-1) / std**2)
 
 
+def motion_foot_separations(
+  command: MotionCommand, body_names: tuple[str, str]
+) -> tuple[torch.Tensor, torch.Tensor]:
+  """Return reference and simulated horizontal ankle distances in meters."""
+  left, right = (command.cfg.body_names.index(name) for name in body_names)
+  ref = command.body_pos_w
+  robot = command.robot_body_pos_w
+  return (
+    torch.linalg.vector_norm(ref[:, left, :2] - ref[:, right, :2], dim=-1),
+    torch.linalg.vector_norm(robot[:, left, :2] - robot[:, right, :2], dim=-1),
+  )
+
+
+def motion_foot_separation_error_exp(
+  env: ManagerBasedRlEnv,
+  command_name: str,
+  std: float,
+  body_names: tuple[str, str],
+) -> torch.Tensor:
+  command = cast(MotionCommand, env.command_manager.get_term(command_name))
+  ref, robot = motion_foot_separations(command, body_names)
+  return torch.exp(-((robot - ref) / std).square())
+
+
 def motion_global_body_linear_velocity_error_exp(
   env: ManagerBasedRlEnv,
   command_name: str,

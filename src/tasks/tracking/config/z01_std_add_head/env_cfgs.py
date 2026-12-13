@@ -15,6 +15,8 @@ from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.sensor import ContactMatch, ContactSensorCfg
 from mjlab.tasks.tracking.mdp import MotionCommandCfg
 import src.tasks.tracking.mdp as src_mdp
+from src.tasks.tracking.mdp.ballet import BALLET_FEET, BalletMotionCommandCfg
+from src.tasks.tracking.mdp.commands import HeadAgnosticMotionCommandCfg
 from src.tasks.tracking.tracking_env_cfg import make_tracking_env_cfg
 
 
@@ -254,4 +256,39 @@ def z01_std_add_head_flat_tracking_env_cfg(
 
         motion_cmd.sampling_mode = "start"
 
+    return cfg
+
+
+def z01_std_add_head_ballet_tracking_env_cfg(
+    play: bool = False,
+) -> ManagerBasedRlEnvCfg:
+    """Tune stance and torso tracking for the ballet reference."""
+    cfg = z01_std_add_head_flat_tracking_env_cfg(play=play)
+    if not play:
+        cfg.episode_length_s = 15.0
+
+    motion = cfg.commands["motion"]
+    assert isinstance(motion, HeadAgnosticMotionCommandCfg)
+    cfg.commands["motion"] = BalletMotionCommandCfg(**vars(motion))
+    cfg.rewards["motion_global_root_pos"].weight = 1.0
+    cfg.rewards["motion_global_root_pos"].params["std"] = 0.15
+    cfg.rewards["motion_global_root_ori"].weight = 1.0
+    cfg.rewards["motion_global_root_ori"].params["std"] = 0.30
+    cfg.rewards["motion_body_pos"].params["std"] = 0.20
+
+    cfg.rewards["motion_feet_pos"] = RewardTermCfg(
+        func=src_mdp.motion_relative_body_position_error_exp,
+        weight=2.0,
+        params={"command_name": "motion", "std": 0.06, "body_names": BALLET_FEET},
+    )
+    cfg.rewards["motion_feet_ori"] = RewardTermCfg(
+        func=src_mdp.motion_relative_body_orientation_error_exp,
+        weight=1.5,
+        params={"command_name": "motion", "std": 0.20, "body_names": BALLET_FEET},
+    )
+    cfg.rewards["motion_foot_separation"] = RewardTermCfg(
+        func=src_mdp.motion_foot_separation_error_exp,
+        weight=2.0,
+        params={"command_name": "motion", "std": 0.04, "body_names": BALLET_FEET},
+    )
     return cfg

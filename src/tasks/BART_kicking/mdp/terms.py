@@ -4,7 +4,11 @@ from math import ceil
 
 import torch
 
+from src.tasks.tracking.mdp.rewards import motion_relative_body_position_error_exp
+
 from .ball import BALL_RADIUS
+
+ANKLE_BODIES = ("left_ankle_roll_link", "right_ankle_roll_link")
 
 
 def time_out(env, recovery_s: float) -> torch.Tensor:
@@ -16,6 +20,21 @@ def time_out(env, recovery_s: float) -> torch.Tensor:
 def kick_phase(env) -> torch.Tensor:
     motion = env.command_manager.get_term("motion")
     return motion.time_to_impact[:, None].clamp(-2.0, 2.0)
+
+
+def foot_tracking(env, std: float, phase_std_s: float) -> torch.Tensor:
+    """Track both ankles through the support step, swing, and landing."""
+    motion = env.command_manager.get_term("motion")
+    phase_s = (motion.time_steps - motion.impact_frame) * env.step_dt
+    phase_weight = torch.exp(-0.5 * (phase_s / phase_std_s).square())
+    position_reward = motion_relative_body_position_error_exp(
+        env,
+        command_name="motion",
+        std=std,
+        body_names=ANKLE_BODIES,
+        axis_weights=(1.0, 1.0, 2.0),
+    )
+    return phase_weight * position_reward
 
 
 def toe_approach(env) -> torch.Tensor:

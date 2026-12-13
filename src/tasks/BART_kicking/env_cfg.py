@@ -53,6 +53,12 @@ def make_env_cfg(stage: Stage, play: bool = False) -> ManagerBasedRlEnvCfg:
     cfg.rewards["fall"] = RewardTermCfg(func=terms.robot_failed, weight=-2.0)
 
     if stage == "tracking":
+        cfg.rewards["motion_foot_pos"] = RewardTermCfg(
+            func=terms.foot_tracking,
+            weight=2.0,
+            params={"std": 0.10, "phase_std_s": 0.65},
+        )
+        cfg.rewards["action_acc_l2"].weight = -0.03
         return cfg
 
     cfg.scene.env_spacing = 5.0

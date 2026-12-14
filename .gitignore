@@ -6,3 +6,6 @@ wandb
 MUJOCO_LOG.TXT
 *.pyc
 *.pkl
+*.DS_Store
+*.npz
+*.pt
